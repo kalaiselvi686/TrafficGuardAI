@@ -1,0 +1,15 @@
+{
+  "name": "TrafficGuard AI — Smart Traffic & Road Safety",
+  "short_name": "TrafficGuard",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#060d1f",
+  "theme_color": "#0c1a33",
+  "icons": [
+    {
+      "src": "/static/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

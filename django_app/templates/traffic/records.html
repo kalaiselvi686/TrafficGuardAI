@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Traffic Records{% endblock %}
+{% block page_title %}Traffic Records Management{% endblock %}
+{% block page_subtitle %}Log and review junction vehicle counts, speeds, and congestion status in SQLite{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="tg-card">
+      <div class="tg-card-header"><h2 class="tg-card-title"><i class="bi bi-plus-circle-fill text-info"></i> Add Traffic Record</h2></div>
+      <form method="post">
+        {% csrf_token %}
+        {% for field in form %}
+          <div class="mb-2">
+            <label class="form-label">{{ field.label }}</label>
+            {{ field }}
+            {% for err in field.errors %}<div class="text-danger small">{{ err }}</div>{% endfor %}
+          </div>
+        {% endfor %}
+        <button type="submit" class="btn btn-tg-primary w-100 mt-2">Save Record</button>
+      </form>
+    </div>
+  </div>
+  <div class="col-lg-8">
+    <div class="tg-card">
+      <div class="tg-card-header"><h2 class="tg-card-title"><i class="bi bi-table text-info"></i> Recorded Junction Observations</h2></div>
+      <div class="table-responsive">
+        <table class="table table-tg table-hover align-middle">
+          <thead><tr><th>Location</th><th>Type</th><th>Vehicles</th><th>Speed</th><th>Congestion</th><th>Weather</th><th>Recorded</th></tr></thead>
+          <tbody>
+            {% for r in records %}
+              <tr>
+                <td class="fw-semibold text-white">{{ r.location_name }}</td>
+                <td>{{ r.junction_type }}</td>
+                <td>{{ r.vehicle_count }}</td>
+                <td>{{ r.avg_speed_kmh }} km/h</td>
+                <td>
+                  {% if r.congestion_level == 'High' %}<span class="badge badge-soft-red">High</span>
+                  {% elif r.congestion_level == 'Medium' %}<span class="badge badge-soft-amber">Medium</span>
+                  {% else %}<span class="badge badge-soft-green">Low</span>{% endif %}
+                </td>
+                <td>{{ r.weather }}</td>
+                <td class="small text-secondary">{{ r.recorded_at|date:"M d, H:i" }}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="7" class="text-center text-secondary py-3">No records found.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

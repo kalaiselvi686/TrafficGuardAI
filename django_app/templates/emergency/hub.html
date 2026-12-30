@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+{% block title %}Emergency Assistance{% endblock %}
+{% block page_title %}Emergency Assistance &amp; Routing{% endblock %}
+{% block page_subtitle %}Ambulance-to-hospital route recommendations via Flask API &amp; simulated emergency tracking{% endblock %}
+
+{% block content %}
+<div class="alert alert-danger py-2 px-3 small mb-3">
+  <i class="bi bi-telephone-forward-fill me-1"></i>
+  <strong>Real Emergency?</strong> Dial <strong>112</strong> or <strong>108</strong> immediately. Tracking and ETAs inside this portal are <strong>simulated</strong> for academic demonstration.
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-5">
+    <div class="tg-card h-100">
+      <div class="tg-card-header"><h2 class="tg-card-title"><i class="bi bi-ambulance text-danger"></i> Dispatch Emergency Request</h2></div>
+      <form method="post">
+        {% csrf_token %}
+        <div class="row g-2 mb-2">
+          <div class="col-6"><label class="form-label">Requester Name</label>{{ form.requester_name }}</div>
+          <div class="col-6"><label class="form-label">Incident Type</label>{{ form.incident_type }}</div>
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-6"><label class="form-label">Severity</label>{{ form.severity }}</div>
+          <div class="col-6"><label class="form-label">Traffic Condition</label>{{ form.traffic_level }}</div>
+        </div>
+        <div class="mb-2">
+          <label class="form-label">Ambulance Starting Location Label</label>
+          {{ form.origin_label }}
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-5"><label class="form-label">Origin Lat</label>{{ form.origin_lat }}</div>
+          <div class="col-5"><label class="form-label">Origin Lon</label>{{ form.origin_lon }}</div>
+          <div class="col-2 d-flex align-items-end">
+            <button type="button" id="useGpsBtn" class="btn btn-outline-info w-100" title="Use Browser GPS"><i class="bi bi-crosshair"></i></button>
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Destination Hospital</label>
+          {{ form.hospital }}
+        </div>
+        <button type="submit" class="btn btn-danger w-100 py-2 fw-semibold">
+          <i class="bi bi-send-fill me-1"></i> Request Route &amp; Dispatch (Simulated)
+        </button>
+        <div class="form-text text-secondary mt-2"><i class="bi bi-cursor me-1"></i>Tip: Click anywhere on the map to set the ambulance starting point.</div>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="tg-card h-100">
+      <div class="tg-card-header flex-wrap">
+        <h2 class="tg-card-title"><i class="bi bi-map-fill text-info"></i> Interactive Ambulance Route Map</h2>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          {% if active_request %}
+            <a class="btn btn-sm btn-outline-light" target="_blank" rel="noopener"
+               href="https://www.google.com/maps/dir/?api=1&origin={{ active_request.origin_lat }},{{ active_request.origin_lon }}&destination={{ active_request.hospital.latitude }},{{ active_request.hospital.longitude }}&travelmode=driving">
+              <i class="bi bi-google me-1"></i>Open in Google Maps
+            </a>
+          {% endif %}
+          <div class="btn-group btn-group-sm" role="group">
+            <button type="button" class="btn btn-tg-primary" id="emgOsmBtn">OSM</button>
+            <button type="button" class="btn btn-outline-info" id="emgGmapBtn"><i class="bi bi-google me-1"></i>Google Maps</button>
+          </div>
+        </div>
+      </div>
+      <div id="emergencyMap" class="tg-map"></div>
+      <div id="emergencyGMap" class="tg-map d-none"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Request History -->
+<div class="tg-card">
+  <div class="tg-card-header"><h2 class="tg-card-title"><i class="bi bi-list-task text-info"></i> Emergency Requests Log</h2></div>
+  <div class="table-responsive">
+    <table class="table table-tg table-hover align-middle">
+      <thead><tr><th>ID</th><th>Requester</th><th>Severity</th><th>Route</th><th>Distance / ETA</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for req in requests_list %}
+          <tr>
+            <td class="fw-bold text-white">EMG-{{ req.pk }}</td>
+            <td>{{ req.requester_name }}</td>
+            <td>
+              {% if req.severity == 'Critical' or req.severity == 'High' %}<span class="badge badge-soft-red">{{ req.severity }}</span>
+              {% else %}<span class="badge badge-soft-amber">{{ req.severity }}</span>{% endif %}
+            </td>
+            <td class="small">{{ req.origin_label }} → {{ req.hospital.name }}</td>
+            <td>{{ req.distance_km }} km / {{ req.eta_minutes }} min</td>
+            <td><span class="badge badge-soft-blue">{{ req.get_status_display }}</span></td>
+            <td><a href="{% url 'emergency:detail' req.pk %}" class="btn btn-sm btn-outline-info">Track</a></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="text-center text-secondary py-3">No emergency requests yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const hospitals = {{ hospitals_json|safe }};
+  const activeRoute = {{ active_route_json|safe }};
+  const latInput = document.getElementById("id_origin_lat");
+  const lonInput = document.getElementById("id_origin_lon");
+
+  const map = L.map("emergencyMap").setView([{{ default_map_lat }}, {{ default_map_lon }}], {{ default_map_zoom }});
+  TrafficGuardGMaps.addLeafletBaseLayers(map);
+
+  // Origin draggable marker
+  let originMarker = L.marker([parseFloat(latInput.value) || {{ default_map_lat }}, parseFloat(lonInput.value) || {{ default_map_lon }}], { draggable: true })
+    .addTo(map)
+    .bindPopup("<strong>Ambulance Origin</strong><br>Drag or click map to adjust.");
+
+  originMarker.on("dragend", () => {
+    const pos = originMarker.getLatLng();
+    latInput.value = pos.lat.toFixed(5);
+    lonInput.value = pos.lng.toFixed(5);
+  });
+
+  map.on("click", (e) => {
+    originMarker.setLatLng(e.latlng);
+    latInput.value = e.latlng.lat.toFixed(5);
+    lonInput.value = e.latlng.lng.toFixed(5);
+  });
+
+  // Hospital markers
+  hospitals.forEach((h) => {
+    L.circleMarker([h.lat, h.lon], { radius: 9, color: "#ef4444", fillColor: "#f87171", fillOpacity: 0.85, weight: 2 })
+      .addTo(map)
+      .bindPopup(`<strong>🏥 ${h.name}</strong><br>${h.address}<br><small>ER: ${h.capacity} • Tel: ${h.phone}</small>`);
+  });
+
+  if (activeRoute && activeRoute.length >= 2) {
+    const poly = L.polyline(activeRoute, { color: "#38bdf8", weight: 5, opacity: 0.85 }).addTo(map);
+    map.fitBounds(poly.getBounds(), { padding: [30, 30] });
+  }
+
+  document.getElementById("useGpsBtn")?.addEventListener("click", () => {
+    if (!navigator.geolocation) {
+      alert("Geolocation is not supported by your browser.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude, lon = pos.coords.longitude;
+        latInput.value = lat.toFixed(5);
+        lonInput.value = lon.toFixed(5);
+        originMarker.setLatLng([lat, lon]);
+        map.setView([lat, lon], 14);
+      },
+      () => alert("Could not retrieve GPS location. You can click directly on the map.")
+    );
+  });
+
+  // Google Maps toggle for Emergency Hub
+  const emgOsmEl = document.getElementById("emergencyMap");
+  const emgGmEl = document.getElementById("emergencyGMap");
+  const emgOsmBtn = document.getElementById("emgOsmBtn");
+  const emgGmBtn = document.getElementById("emgGmapBtn");
+  let emgGMap = null;
+
+  emgOsmBtn?.addEventListener("click", () => {
+    emgOsmEl.classList.remove("d-none");
+    emgGmEl.classList.add("d-none");
+    emgOsmBtn.className = "btn btn-tg-primary";
+    emgGmBtn.className = "btn btn-outline-info";
+    setTimeout(() => map.invalidateSize(), 120);
+  });
+
+  emgGmBtn?.addEventListener("click", async () => {
+    emgOsmEl.classList.add("d-none");
+    emgGmEl.classList.remove("d-none");
+    emgGmBtn.className = "btn btn-tg-primary";
+    emgOsmBtn.className = "btn btn-outline-info";
+    const apiKey = "{{ google_maps_api_key|escapejs }}";
+    if (!apiKey) {
+      TrafficGuardGMaps.showSetupNotice(emgGmEl, {
+        lat: parseFloat(latInput.value) || {{ default_map_lat }},
+        lon: parseFloat(lonInput.value) || {{ default_map_lon }},
+        zoom: 13,
+        {% if active_request %}
+        originLat: {{ active_request.origin_lat }},
+        originLon: {{ active_request.origin_lon }},
+        destLat: {{ active_request.hospital.latitude }},
+        destLon: {{ active_request.hospital.longitude }},
+        {% endif %}
+      });
+      return;
+    }
+    try {
+      await TrafficGuardGMaps.load(apiKey);
+      if (!emgGMap) {
+        emgGMap = TrafficGuardGMaps.createDarkMap(emgGmEl, parseFloat(latInput.value) || {{ default_map_lat }}, parseFloat(lonInput.value) || {{ default_map_lon }}, {{ default_map_zoom }});
+        new google.maps.TrafficLayer().setMap(emgGMap);
+        const gmOrigin = new google.maps.Marker({
+          position: { lat: parseFloat(latInput.value) || {{ default_map_lat }}, lng: parseFloat(lonInput.value) || {{ default_map_lon }} },
+          map: emgGMap,
+          draggable: true,
+          title: "Ambulance Origin (Drag to adjust)",
+        });
+        gmOrigin.addListener("dragend", (e) => {
+          latInput.value = e.latLng.lat().toFixed(5);
+          lonInput.value = e.latLng.lng().toFixed(5);
+        });
+        emgGMap.addListener("click", (e) => {
+          gmOrigin.setPosition(e.latLng);
+          latInput.value = e.latLng.lat().toFixed(5);
+          lonInput.value = e.latLng.lng().toFixed(5);
+        });
+        hospitals.forEach((h) => {
+          const hm = new google.maps.Marker({
+            position: { lat: h.lat, lng: h.lon },
+            map: emgGMap,
+            title: h.name,
+            icon: "https://maps.google.com/mapfiles/ms/icons/red-dot.png",
+          });
+          const iw = new google.maps.InfoWindow({ content: `<div style="color:#0f172a;"><strong>${h.name}</strong><br>${h.address}<br>Tel: ${h.phone}</div>` });
+          hm.addListener("click", () => iw.open(emgGMap, hm));
+        });
+        if (activeRoute && activeRoute.length >= 2) {
+          new google.maps.Polyline({
+            path: activeRoute.map((pt) => ({ lat: pt[0], lng: pt[1] })),
+            strokeColor: "#38bdf8",
+            strokeWeight: 5,
+            map: emgGMap,
+          });
+        }
+      }
+    } catch (err) {
+      emgGmEl.innerHTML = `<div class="alert alert-danger m-3">${err.message}</div>`;
+    }
+  });
+</script>
+{% endblock %}

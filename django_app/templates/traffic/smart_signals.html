@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}Smart Traffic Signals{% endblock %}
+{% block page_title %}Smart Traffic Signal Optimizer{% endblock %}
+{% block page_subtitle %}Density-adaptive green signal timings &amp; simulated emergency vehicle priority via Flask API{% endblock %}
+
+{% block content %}
+<div class="demo-banner mb-3">
+  <i class="bi bi-cpu me-1"></i>
+  <strong>Simulated Control:</strong> Signal timings and emergency preemption overrides are calculated by Flask (<code>POST /api/signals/recommend</code>). No physical traffic signal controller is connected.
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-5">
+    <div class="tg-card h-100">
+      <div class="tg-card-header"><h2 class="tg-card-title"><i class="bi bi-stoplights-fill text-info"></i> Approach Density Inputs</h2></div>
+      <form method="post">
+        {% csrf_token %}
+        <div class="mb-3"><label class="form-label">Junction Name</label>{{ form.junction_name }}</div>
+        <div class="row g-2 mb-3">
+          <div class="col-6"><label class="form-label">North Vehicles</label>{{ form.north_count }}</div>
+          <div class="col-6"><label class="form-label">South Vehicles</label>{{ form.south_count }}</div>
+          <div class="col-6"><label class="form-label">East Vehicles</label>{{ form.east_count }}</div>
+          <div class="col-6"><label class="form-label">West Vehicles</label>{{ form.west_count }}</div>
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-6"><label class="form-label">Weather</label>{{ form.weather }}</div>
+          <div class="col-6"><label class="form-label">Time of Day</label>{{ form.time_of_day }}</div>
+        </div>
+        <div class="p-3 rounded-3 mb-3" style="background:rgba(248,113,113,0.08); border:1px solid rgba(248,113,113,0.3);">
+          <div class="form-check form-switch mb-2">
+            {{ form.emergency_active }}
+            <label class="form-check-label text-danger fw-semibold small" for="{{ form.emergency_active.id_for_label }}">Emergency Vehicle Approaching</label>
+          </div>
+          <label class="form-label small">Approaching Direction</label>
+          {{ form.emergency_direction }}
+          {% for err in form.emergency_direction.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+        </div>
+        <button type="submit" class="btn btn-tg-primary w-100 py-2">
+          <i class="bi bi-lightning-charge-fill me-1"></i> Compute Optimal Signal Plan
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="tg-card h-100">
+      <div class="tg-card-header">
+        <h2 class="tg-card-title"><i class="bi bi-broadcast text-info"></i> Live 4-Way Phase Visualizer</h2>
+        {% if result %}<span class="badge badge-soft-blue">Cycle: {{ result.total_cycle_sec }}s • {{ result.congestion_level }}</span>{% endif %}
+      </div>
+
+      {% if result %}
+        {% if result.emergency_recommendation %}
+          <div class="alert alert-danger py-2 px-3 small mb-3">
+            <strong><i class="bi bi-exclamation-octagon-fill me-1"></i>EMERGENCY PREEMPTION ACTIVE ({{ result.emergency_recommendation.priority_direction }}):</strong>
+            {{ result.emergency_recommendation.action }} {{ result.emergency_recommendation.cross_traffic_action }}
+          </div>
+        {% endif %}
+
+        <div class="row g-3 text-center mb-3" id="signalLightsGrid">
+          {% for phase in result.phases %}
+            <div class="col-6 col-md-3">
+              <div class="p-3 rounded-3 h-100" style="background:#0a162e; border:1px solid {% if phase.is_emergency_priority %}#ef4444{% else %}var(--border-subtle){% endif %};">
+                <div class="fw-bold text-white mb-2">{{ phase.direction }}</div>
+                <div class="signal-housing mx-auto mb-2" data-dir="{{ phase.direction }}">
+                  <span class="signal-bulb red on"></span>
+                  <span class="signal-bulb yellow"></span>
+                  <span class="signal-bulb green"></span>
+                </div>
+                <div class="small text-info fw-semibold">Green: {{ phase.green_sec }}s</div>
+                <div class="small text-secondary">{{ phase.vehicle_count }} veh • P{{ phase.phase_number }}</div>
+                {% if phase.is_emergency_priority %}<span class="badge bg-danger mt-1">PRIORITY</span>{% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+
+        <div class="small text-secondary mb-2">{{ result.explanation }}</div>
+        <div style="height:185px;"><canvas id="signalChart"></canvas></div>
+      {% else %}
+        <div class="text-center py-5 text-secondary">
+          <i class="bi bi-stoplights fs-1 d-block mb-2 text-info opacity-50"></i>
+          Enter vehicle counts per direction to generate an adaptive signal plan.
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="tg-card">
+  <div class="tg-card-header"><h2 class="tg-card-title"><i class="bi bi-clock-history text-info"></i> Recent Signal Optimization Logs</h2></div>
+  <div class="table-responsive">
+    <table class="table table-tg table-hover align-middle">
+      <thead><tr><th>Junction</th><th>N/S/E/W</th><th>Cycle</th><th>Congestion</th><th>Emergency</th><th>Date</th></tr></thead>
+      <tbody>
+        {% for l in logs %}
+          <tr>
+            <td class="fw-semibold text-white">{{ l.junction_name }}</td>
+            <td>{{ l.north_count }}/{{ l.south_count }}/{{ l.east_count }}/{{ l.west_count }}</td>
+            <td>{{ l.total_cycle_sec }}s</td>
+            <td><span class="badge badge-soft-blue">{{ l.congestion_level }}</span></td>
+            <td>{% if l.emergency_active %}<span class="badge bg-danger">{{ l.emergency_direction }}</span>{% else %}<span class="text-secondary small">None</span>{% endif %}</td>
+            <td class="small text-secondary">{{ l.created_at|date:"M d, H:i" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="text-center text-secondary py-3">No signal logs yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const sigResult = {{ result_json|safe }};
+  if (sigResult && sigResult.phases) {
+    // Animate simulated phase rotation across the 4 housings
+    let activeIdx = 0;
+    function updateLights() {
+      const activeDir = sigResult.phases[activeIdx].direction;
+      document.querySelectorAll(".signal-housing").forEach((el) => {
+        const isCurrent = el.dataset.dir === activeDir;
+        el.querySelector(".red").classList.toggle("on", !isCurrent);
+        el.querySelector(".yellow").classList.remove("on");
+        el.querySelector(".green").classList.toggle("on", isCurrent);
+      });
+      activeIdx = (activeIdx + 1) % sigResult.phases.length;
+    }
+    updateLights();
+    setInterval(updateLights, 3000);
+
+    // Chart recommended green seconds
+    new Chart(document.getElementById("signalChart"), {
+      type: "bar",
+      data: {
+        labels: sigResult.phases.map((p) => p.direction),
+        datasets: [{
+          label: "Recommended Green (sec)",
+          data: sigResult.phases.map((p) => p.green_sec),
+          backgroundColor: sigResult.phases.map((p) => p.is_emergency_priority ? "rgba(239,68,68,0.75)" : "rgba(16,185,129,0.7)"),
+          borderRadius: 6,
+        }],
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
+    });
+  }
+</script>
+{% endblock %}

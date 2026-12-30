@@ -1,0 +1,402 @@
+{% extends "base.html" %}
+{% block title %}Smart Traffic Dashboard{% endblock %}
+{% block page_title %}Smart Traffic Dashboard{% endblock %}
+{% block page_subtitle %}Real-time overview of city traffic records, AI forecasts, hazards &amp; emergency alerts{% endblock %}
+
+{% block content %}
+<!-- Module Quick Action Bar -->
+<div class="demo-banner mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+  <div>
+    <i class="bi bi-info-circle-fill me-1"></i>
+    <strong>Data Transparency:</strong> Seeded records, hotspots, and ETA telemetry are sample/simulated data for demonstration. Live AI predictions flow from the independent Flask microservice
+    (<code>{{ flask_ai_base_url }}</code>).
+  </div>
+  <span class="badge {% if ai_status.online %}bg-success{% else %}bg-danger{% endif %}">
+    Flask AI: {% if ai_status.online %}Online ({{ ai_status.details }}){% else %}Offline{% endif %}
+  </span>
+</div>
+
+<!-- KPI Row -->
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3">
+    <div class="tg-kpi">
+      <div>
+        <div class="tg-kpi-label">Vehicles Logged</div>
+        <div class="tg-kpi-value">{{ total_vehicles_recorded }}</div>
+        <div class="tg-kpi-sub">{{ detection_jobs_count }} CV detection job(s)</div>
+      </div>
+      <div class="tg-kpi-icon" style="background:rgba(56,189,248,0.16); color:#38bdf8;">
+        <i class="bi bi-car-front-fill"></i>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="tg-kpi">
+      <div>
+        <div class="tg-kpi-label">High Congestion Zones</div>
+        <div class="tg-kpi-value text-warning">{{ high_congestion_count }}</div>
+        <div class="tg-kpi-sub">{{ predictions_count }} AI forecast(s) run</div>
+      </div>
+      <div class="tg-kpi-icon" style="background:rgba(251,191,36,0.16); color:#fbbf24;">
+        <i class="bi bi-speedometer2"></i>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="tg-kpi">
+      <div>
+        <div class="tg-kpi-label">Road Damage Reports</div>
+        <div class="tg-kpi-value text-info">{{ open_damage_reports }}</div>
+        <div class="tg-kpi-sub">Open / scheduled repairs</div>
+      </div>
+      <div class="tg-kpi-icon" style="background:rgba(244,114,182,0.16); color:#f472b6;">
+        <i class="bi bi-exclamation-diamond-fill"></i>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="tg-kpi">
+      <div>
+        <div class="tg-kpi-label">Active Emergencies</div>
+        <div class="tg-kpi-value text-danger">{{ active_emergencies_total }}</div>
+        <div class="tg-kpi-sub">Parking: {{ available_slots }}/{{ total_slots }} free</div>
+      </div>
+      <div class="tg-kpi-icon" style="background:rgba(248,113,113,0.16); color:#f87171;">
+        <i class="bi bi-heart-pulse-fill"></i>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Charts Row -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-8">
+    <div class="tg-card h-100">
+      <div class="tg-card-header">
+        <h2 class="tg-card-title"><i class="bi bi-bar-chart-line-fill text-info"></i> Junction Vehicle Volume &amp; Avg Speed</h2>
+        <a href="{% url 'traffic:records' %}" class="btn btn-sm btn-outline-info">Manage Records</a>
+      </div>
+      <div style="height:260px;"><canvas id="junctionChart"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="tg-card h-100">
+      <div class="tg-card-header">
+        <h2 class="tg-card-title"><i class="bi bi-pie-chart-fill text-info"></i> Congestion Distribution</h2>
+      </div>
+      <div style="height:260px;"><canvas id="congestionChart"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- Map + Alerts Row -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-8">
+    <div class="tg-card h-100">
+      <div class="tg-card-header flex-wrap">
+        <h2 class="tg-card-title"><i class="bi bi-map-fill text-info"></i> Accident-Prone Hotspots &amp; Road Damage Map</h2>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <div class="btn-group btn-group-sm" role="group" aria-label="Map provider">
+            <button type="button" class="btn btn-tg-primary" id="dashOsmBtn">OpenStreetMap</button>
+            <button type="button" class="btn btn-outline-info" id="dashGmapBtn">
+              <i class="bi bi-google me-1"></i>Google Maps
+            </button>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-warning d-none" id="dashTrafficLayerBtn">
+            <i class="bi bi-stoplights me-1"></i>Live Traffic Layer
+          </button>
+        </div>
+      </div>
+      <div id="dashboardMap" class="tg-map"></div>
+      <div id="dashboardGMap" class="tg-map d-none"></div>
+      <div class="small text-secondary mt-2"><span class="text-danger">●</span> Hotspots &nbsp; <span class="text-warning">●</span> Damage</div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="tg-card h-100 d-flex flex-column gap-3">
+      <div>
+        <div class="tg-card-header mb-2">
+          <h2 class="tg-card-title"><i class="bi bi-bell-fill text-danger"></i> Emergency Alerts</h2>
+          <a href="{% url 'emergency:hub' %}" class="small">Open Hub</a>
+        </div>
+        {% if active_emergencies_list %}
+          <div class="d-flex flex-column gap-2">
+            {% for emg in active_emergencies_list %}
+              <a href="{% url 'emergency:detail' emg.pk %}" class="p-2 rounded-3 d-block text-decoration-none" style="background:rgba(248,113,113,0.1); border:1px solid rgba(248,113,113,0.3);">
+                <div class="d-flex justify-content-between align-items-center">
+                  <span class="small fw-semibold text-white">EMG-{{ emg.pk }} • {{ emg.severity }}</span>
+                  <span class="badge bg-danger">{{ emg.get_status_display }}</span>
+                </div>
+                <div class="small text-secondary text-truncate">{{ emg.origin_label }} → {{ emg.hospital.name }}</div>
+              </a>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="p-3 rounded-3 text-center small text-secondary" style="background:rgba(52,211,153,0.06); border:1px dashed rgba(52,211,153,0.3);">
+            <i class="bi bi-check-circle text-success d-block fs-4 mb-1"></i>
+            No active emergency dispatches.
+          </div>
+        {% endif %}
+      </div>
+
+      <div class="mt-auto">
+        <div class="tg-card-header mb-2">
+          <h2 class="tg-card-title"><i class="bi bi-cone-striped text-warning"></i> Damage Severity</h2>
+        </div>
+        <div style="height:165px;"><canvas id="damageChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Tables Row -->
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="tg-card">
+      <div class="tg-card-header">
+        <h2 class="tg-card-title"><i class="bi bi-exclamation-octagon-fill text-warning"></i> Accident-Prone Locations</h2>
+        <span class="badge badge-soft-amber">Sample Data</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-tg table-hover align-middle">
+          <thead>
+            <tr><th>Location</th><th>Risk</th><th>Incidents</th></tr>
+          </thead>
+          <tbody>
+            {% for h in hotspots %}
+              <tr>
+                <td>
+                  <div class="fw-semibold text-white">{{ h.name }}</div>
+                  <div class="small text-secondary">{{ h.description|truncatewords:8 }}</div>
+                </td>
+                <td>
+                  {% if h.risk_level == 'Critical' or h.risk_level == 'High' %}
+                    <span class="badge badge-soft-red">{{ h.risk_level }}</span>
+                  {% elif h.risk_level == 'Medium' %}
+                    <span class="badge badge-soft-amber">{{ h.risk_level }}</span>
+                  {% else %}
+                    <span class="badge badge-soft-green">{{ h.risk_level }}</span>
+                  {% endif %}
+                </td>
+                <td class="fw-semibold">{{ h.reported_incidents }}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="3" class="text-center text-secondary py-3">Run <code>python manage.py seed_demo_data</code> to populate hotspots.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="tg-card">
+      <div class="tg-card-header">
+        <h2 class="tg-card-title"><i class="bi bi-activity text-info"></i> Recent Traffic Records</h2>
+        <a href="{% url 'traffic:prediction' %}" class="btn btn-sm btn-tg-primary">Run AI Forecast</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-tg table-hover align-middle">
+          <thead>
+            <tr><th>Junction</th><th>Vehicles</th><th>Speed</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            {% for r in recent_records %}
+              <tr>
+                <td>
+                  <div class="fw-semibold text-white">{{ r.location_name }}</div>
+                  <div class="small text-secondary">{{ r.junction_type }} • {{ r.weather }}</div>
+                </td>
+                <td>{{ r.vehicle_count }}</td>
+                <td>{{ r.avg_speed_kmh }} km/h</td>
+                <td>
+                  {% if r.congestion_level == 'High' %}
+                    <span class="badge badge-soft-red">High</span>
+                  {% elif r.congestion_level == 'Medium' %}
+                    <span class="badge badge-soft-amber">Medium</span>
+                  {% else %}
+                    <span class="badge badge-soft-green">Low</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="4" class="text-center text-secondary py-3">No traffic records yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const dashData = {{ chart_data_json|safe }};
+  Chart.defaults.color = "#93a8cb";
+  Chart.defaults.borderColor = "rgba(56,189,248,0.12)";
+
+  // Junction Bar + Line Chart
+  new Chart(document.getElementById("junctionChart"), {
+    type: "bar",
+    data: {
+      labels: dashData.junction_labels,
+      datasets: [
+        {
+          label: "Vehicle Count",
+          data: dashData.junction_vehicles,
+          backgroundColor: "rgba(56,189,248,0.55)",
+          borderColor: "#38bdf8",
+          borderWidth: 1,
+          borderRadius: 6,
+          yAxisID: "y",
+        },
+        {
+          label: "Avg Speed (km/h)",
+          data: dashData.junction_speeds,
+          type: "line",
+          borderColor: "#34d399",
+          backgroundColor: "rgba(52,211,153,0.15)",
+          tension: 0.35,
+          yAxisID: "y1",
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: { beginAtZero: true, title: { display: true, text: "Vehicles" } },
+        y1: { beginAtZero: true, position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "km/h" } },
+      },
+    },
+  });
+
+  // Congestion Doughnut
+  new Chart(document.getElementById("congestionChart"), {
+    type: "doughnut",
+    data: {
+      labels: ["Low", "Medium", "High"],
+      datasets: [{
+        data: [dashData.congestion.Low, dashData.congestion.Medium, dashData.congestion.High],
+        backgroundColor: ["#10b981", "#f59e0b", "#ef4444"],
+        borderWidth: 0,
+      }],
+    },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } },
+  });
+
+  // Damage Severity Bar
+  new Chart(document.getElementById("damageChart"), {
+    type: "bar",
+    data: {
+      labels: ["Severe", "Moderate", "Minor", "None"],
+      datasets: [{
+        label: "Reports",
+        data: [
+          dashData.damage_severity.Severe,
+          dashData.damage_severity.Moderate,
+          dashData.damage_severity.Minor,
+          dashData.damage_severity["None Detected"],
+        ],
+        backgroundColor: ["#ef4444", "#f59e0b", "#38bdf8", "#34d399"],
+        borderRadius: 5,
+      }],
+    },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } },
+  });
+
+  // Leaflet Hotspot & Damage Map (Free Esri public tiles — no API key, no 403 block)
+  const map = L.map("dashboardMap").setView([{{ default_map_lat }}, {{ default_map_lon }}], {{ default_map_zoom }});
+  TrafficGuardGMaps.addLeafletBaseLayers(map);
+
+  dashData.map_markers.forEach((m) => {
+    const color = m.type === "hotspot" ? "#ef4444" : "#f59e0b";
+    const gUrl = TrafficGuardGMaps.searchUrl(m.lat, m.lon);
+    L.circleMarker([m.lat, m.lon], {
+      radius: m.type === "hotspot" ? 10 : 8,
+      color,
+      fillColor: color,
+      fillOpacity: 0.55,
+      weight: 2,
+    })
+      .addTo(map)
+      .bindPopup(`<strong>${m.title}</strong><br><span style="color:${color}">${m.risk}</span><br><small>${m.info}</small>${m.sample ? "<br><em>(Sample / demo record)</em>" : ""}<br><a href="${gUrl}" target="_blank" rel="noopener">Open in Google Maps ↗</a>`);
+  });
+
+  // Google Maps Switcher + Live Traffic Layer
+  const dashOsmEl = document.getElementById("dashboardMap");
+  const dashGmEl = document.getElementById("dashboardGMap");
+  const dashOsmBtn = document.getElementById("dashOsmBtn");
+  const dashGmBtn = document.getElementById("dashGmapBtn");
+  const dashTrafficBtn = document.getElementById("dashTrafficLayerBtn");
+  let dashGMap = null;
+  let dashTrafficLayer = null;
+  let dashTrafficOn = true;
+
+  dashOsmBtn?.addEventListener("click", () => {
+    dashOsmEl.classList.remove("d-none");
+    dashGmEl.classList.add("d-none");
+    dashTrafficBtn.classList.add("d-none");
+    dashOsmBtn.className = "btn btn-tg-primary";
+    dashGmBtn.className = "btn btn-outline-info";
+    setTimeout(() => map.invalidateSize(), 120);
+  });
+
+  dashGmBtn?.addEventListener("click", async () => {
+    dashOsmEl.classList.add("d-none");
+    dashGmEl.classList.remove("d-none");
+    dashGmBtn.className = "btn btn-tg-primary";
+    dashOsmBtn.className = "btn btn-outline-info";
+
+    const apiKey = "{{ google_maps_api_key|escapejs }}";
+    if (!apiKey) {
+      TrafficGuardGMaps.showSetupNotice(dashGmEl, {
+        lat: {{ default_map_lat }},
+        lon: {{ default_map_lon }},
+        zoom: {{ default_map_zoom }},
+      });
+      return;
+    }
+    try {
+      await TrafficGuardGMaps.load(apiKey);
+      dashTrafficBtn.classList.remove("d-none");
+      if (!dashGMap) {
+        dashGMap = TrafficGuardGMaps.createDarkMap(dashGmEl, {{ default_map_lat }}, {{ default_map_lon }}, {{ default_map_zoom }});
+        dashTrafficLayer = new google.maps.TrafficLayer();
+        dashTrafficLayer.setMap(dashGMap);
+        dashData.map_markers.forEach((m) => {
+          const color = m.type === "hotspot" ? "#ef4444" : "#f59e0b";
+          const marker = new google.maps.Marker({
+            position: { lat: m.lat, lng: m.lon },
+            map: dashGMap,
+            title: m.title,
+            icon: {
+              path: google.maps.SymbolPath.CIRCLE,
+              scale: m.type === "hotspot" ? 9 : 7,
+              fillColor: color,
+              fillOpacity: 0.85,
+              strokeColor: "#fff",
+              strokeWeight: 1.5,
+            },
+          });
+          const info = new google.maps.InfoWindow({
+            content: `<div style="color:#0f172a;"><strong>${m.title}</strong><br>${m.risk} — ${m.info}<br><a href="${TrafficGuardGMaps.searchUrl(m.lat, m.lon)}" target="_blank">Open in Google Maps</a></div>`,
+          });
+          marker.addListener("click", () => info.open(dashGMap, marker));
+        });
+      }
+    } catch (err) {
+      dashGmEl.innerHTML = `<div class="alert alert-danger m-3">${err.message}</div>`;
+    }
+  });
+
+  dashTrafficBtn?.addEventListener("click", () => {
+    if (!dashTrafficLayer || !dashGMap) return;
+    dashTrafficOn = !dashTrafficOn;
+    dashTrafficLayer.setMap(dashTrafficOn ? dashGMap : null);
+    dashTrafficBtn.classList.toggle("active", dashTrafficOn);
+  });
+</script>
+{% endblock %}

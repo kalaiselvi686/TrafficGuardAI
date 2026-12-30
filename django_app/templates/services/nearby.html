@@ -1,0 +1,323 @@
+{% extends "base.html" %}
+{% block title %}Nearby Services{% endblock %}
+{% block page_title %}Nearby Service Discovery{% endblock %}
+{% block page_subtitle %}Interactive Leaflet &amp; OpenStreetMap Overpass locator for essential road services{% endblock %}
+
+{% block content %}
+<div class="tg-card mb-3">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div class="d-flex flex-wrap gap-2" id="serviceFilters">
+      <button type="button" class="btn btn-sm btn-tg-primary" data-cat="all">All</button>
+      <button type="button" class="btn btn-sm btn-outline-danger" data-cat="hospital"><i class="bi bi-hospital me-1"></i>Hospitals</button>
+      <button type="button" class="btn btn-sm btn-outline-warning" data-cat="fuel"><i class="bi bi-fuel-pump me-1"></i>Petrol Stations</button>
+      <button type="button" class="btn btn-sm btn-outline-success" data-cat="ev_charging"><i class="bi bi-ev-station me-1"></i>EV Charging</button>
+      <button type="button" class="btn btn-sm btn-outline-info" data-cat="parking"><i class="bi bi-p-circle me-1"></i>Parking</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-cat="roadside"><i class="bi bi-wrench-adjustable me-1"></i>Roadside Aid</button>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <div class="btn-group btn-group-sm" role="group">
+        <button type="button" class="btn btn-tg-primary" id="svcOsmBtn">OpenStreetMap</button>
+        <button type="button" class="btn btn-outline-info" id="svcGmapBtn"><i class="bi bi-google me-1"></i>Google Maps</button>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline-info" id="locateMeBtn"><i class="bi bi-crosshair me-1"></i>Use My Location</button>
+      <button type="button" class="btn btn-sm btn-outline-success" id="queryOverpassBtn"><i class="bi bi-globe me-1"></i>Query Live OSM</button>
+      <button type="button" class="btn btn-sm btn-outline-warning" id="queryGPlacesBtn"><i class="bi bi-google me-1"></i>Query Google Places</button>
+    </div>
+  </div>
+  <div id="osmStatusBanner" class="small text-secondary mt-2">
+    Showing local sample POIs initially. Use <strong>Query Live OSM</strong> or <strong>Query Google Places</strong> (when <code>GOOGLE_MAPS_API_KEY</code> is configured).
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="tg-card p-2">
+      <div id="servicesMap" class="tg-map" style="height:490px;"></div>
+      <div id="servicesGMap" class="tg-map d-none" style="height:490px;"></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="tg-card h-100" style="max-height:510px; overflow-y:auto;">
+      <div class="tg-card-header">
+        <h2 class="tg-card-title"><i class="bi bi-pin-map-fill text-info"></i> Discovered Locations</h2>
+        <span class="badge badge-soft-blue" id="placeCountBadge">0</span>
+      </div>
+      <div id="placesList" class="d-flex flex-column gap-2"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const localFallbackPlaces = {{ fallback_places_json|safe }};
+  let activePlaces = [...localFallbackPlaces];
+  let activeCat = "all";
+  let userLat = {{ default_map_lat }};
+  let userLon = {{ default_map_lon }};
+
+  const catColors = {
+    hospital: "#ef4444",
+    fuel: "#f59e0b",
+    ev_charging: "#10b981",
+    parking: "#38bdf8",
+    roadside: "#a78bfa",
+  };
+  const catLabels = {
+    hospital: "Hospital",
+    fuel: "Petrol Station",
+    ev_charging: "EV Charging",
+    parking: "Parking",
+    roadside: "Roadside Aid",
+  };
+
+  const map = L.map("servicesMap").setView([userLat, userLon], 13);
+  TrafficGuardGMaps.addLeafletBaseLayers(map);
+  const markersLayer = L.layerGroup().addTo(map);
+
+  function haversineKm(lat1, lon1, lat2, lon2) {
+    const R = 6371, rad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function renderPlaces() {
+    markersLayer.clearLayers();
+    const listEl = document.getElementById("placesList");
+    listEl.innerHTML = "";
+
+    const filtered = activePlaces
+      .filter((p) => activeCat === "all" || p.category === activeCat)
+      .map((p) => ({ ...p, dist: haversineKm(userLat, userLon, p.lat, p.lon) }))
+      .sort((a, b) => a.dist - b.dist);
+
+    document.getElementById("placeCountBadge").textContent = filtered.length;
+
+    filtered.forEach((p) => {
+      const col = catColors[p.category] || "#38bdf8";
+      const gDirUrl = TrafficGuardGMaps.directionsUrl(userLat, userLon, p.lat, p.lon);
+      const marker = L.circleMarker([p.lat, p.lon], { radius: 8, color: col, fillColor: col, fillOpacity: 0.78, weight: 2 })
+        .addTo(markersLayer)
+        .bindPopup(`<strong>${p.name}</strong><br><span style="color:${col}">${catLabels[p.category] || p.category}</span><br><small>${p.address || "Map POI"} • ${p.dist.toFixed(1)} km away</small>${p.phone ? `<br><small>Tel: ${p.phone}</small>` : ""}<br><a href="${gDirUrl}" target="_blank" rel="noopener">Directions in Google Maps ↗</a>`);
+
+      const sourceLabel = p.source === "osm_overpass" ? "Live OSM" : p.source === "google_places" ? "Google Places" : "Sample DB";
+      const item = document.createElement("div");
+      item.className = "p-2 rounded-3 w-100";
+      item.style.cssText = "background:#0a162e; border:1px solid rgba(56,189,248,0.16); color:#e6eefc; cursor:pointer;";
+      item.innerHTML = `
+        <div class="d-flex justify-content-between align-items-center">
+          <span class="fw-semibold small text-truncate">${p.name}</span>
+          <span class="badge" style="background:${col}33; color:${col};">${p.dist.toFixed(1)} km</span>
+        </div>
+        <div class="d-flex justify-content-between align-items-center mt-1">
+          <span class="small text-secondary">${catLabels[p.category] || p.category} • ${sourceLabel}</span>
+          <a href="${gDirUrl}" target="_blank" rel="noopener" class="small text-info" onclick="event.stopPropagation();"><i class="bi bi-google"></i> Go</a>
+        </div>
+      `;
+      item.addEventListener("click", () => {
+        if (svcGMap && !document.getElementById("servicesGMap").classList.contains("d-none")) {
+          svcGMap.panTo({ lat: p.lat, lng: p.lon });
+          svcGMap.setZoom(15);
+        } else {
+          map.setView([p.lat, p.lon], 15);
+          marker.openPopup();
+        }
+      });
+      listEl.appendChild(item);
+    });
+    if (svcGMap) syncGoogleMarkers(filtered);
+  }
+
+  let svcGMap = null;
+  let gmMarkers = [];
+  function syncGoogleMarkers(items) {
+    gmMarkers.forEach((m) => m.setMap(null));
+    gmMarkers = [];
+    if (!svcGMap) return;
+    items.forEach((p) => {
+      const m = new google.maps.Marker({
+        position: { lat: p.lat, lng: p.lon },
+        map: svcGMap,
+        title: p.name,
+      });
+      const iw = new google.maps.InfoWindow({
+        content: `<div style="color:#0f172a;"><strong>${p.name}</strong><br>${catLabels[p.category] || p.category}<br>${p.address || ""}<br><a href="${TrafficGuardGMaps.directionsUrl(userLat, userLon, p.lat, p.lon)}" target="_blank">Directions in Google Maps</a></div>`,
+      });
+      m.addListener("click", () => iw.open(svcGMap, m));
+      gmMarkers.push(m);
+    });
+  }
+
+  const svcOsmEl = document.getElementById("servicesMap");
+  const svcGmEl = document.getElementById("servicesGMap");
+  const svcOsmBtn = document.getElementById("svcOsmBtn");
+  const svcGmBtn = document.getElementById("svcGmapBtn");
+  const gmapsKey = "{{ google_maps_api_key|escapejs }}";
+
+  svcOsmBtn?.addEventListener("click", () => {
+    svcOsmEl.classList.remove("d-none");
+    svcGmEl.classList.add("d-none");
+    svcOsmBtn.className = "btn btn-tg-primary";
+    svcGmBtn.className = "btn btn-outline-info";
+    setTimeout(() => map.invalidateSize(), 120);
+  });
+
+  async function ensureGoogleMap() {
+    svcOsmEl.classList.add("d-none");
+    svcGmEl.classList.remove("d-none");
+    svcGmBtn.className = "btn btn-tg-primary";
+    svcOsmBtn.className = "btn btn-outline-info";
+    if (!gmapsKey) {
+      TrafficGuardGMaps.showSetupNotice(svcGmEl, {
+        lat: userLat,
+        lon: userLon,
+        zoom: 13,
+        query: activeCat === "all" ? `hospitals fuel ev charging near ${userLat},${userLon}` : `${catLabels[activeCat] || activeCat} near ${userLat},${userLon}`,
+      });
+      return false;
+    }
+    await TrafficGuardGMaps.load(gmapsKey);
+    if (!svcGMap) {
+      svcGMap = TrafficGuardGMaps.createDarkMap(svcGmEl, userLat, userLon, 13);
+      new google.maps.TrafficLayer().setMap(svcGMap);
+    }
+    renderPlaces();
+    return true;
+  }
+
+  svcGmBtn?.addEventListener("click", () => {
+    ensureGoogleMap().catch((err) => {
+      svcGmEl.innerHTML = `<div class="alert alert-danger m-3">${err.message}</div>`;
+    });
+  });
+
+  document.getElementById("queryGPlacesBtn")?.addEventListener("click", async () => {
+    const status = document.getElementById("osmStatusBanner");
+    try {
+      const ok = await ensureGoogleMap();
+      if (!ok) {
+        status.innerHTML = '<span class="text-warning">Set <code>GOOGLE_MAPS_API_KEY</code> in <code>django_app/.env</code> to query live Google Places.</span>';
+        return;
+      }
+      status.innerHTML = '<span class="text-info">Querying Google Places Nearby Search within 3 km...</span>';
+      const service = new google.maps.places.PlacesService(svcGMap);
+      const typeMap = [
+        { type: "hospital", cat: "hospital" },
+        { type: "gas_station", cat: "fuel" },
+        { type: "parking", cat: "parking" },
+        { type: "car_repair", cat: "roadside" },
+      ];
+      const collected = [];
+      await Promise.all(
+        typeMap.map(
+          ({ type, cat }) =>
+            new Promise((resolve) => {
+              service.nearbySearch(
+                { location: svcGMap.getCenter(), radius: 3000, type },
+                (results, st) => {
+                  if (st === google.maps.places.PlacesServiceStatus.OK && results) {
+                    results.slice(0, 10).forEach((r) => {
+                      const loc = r.geometry.location;
+                      const inferredCat = (r.name || "").toLowerCase().includes("ev") ? "ev_charging" : cat;
+                      collected.push({
+                        name: r.name,
+                        category: inferredCat,
+                        address: r.vicinity || "Google Places",
+                        phone: "",
+                        lat: loc.lat(),
+                        lon: loc.lng(),
+                        source: "google_places",
+                      });
+                    });
+                  }
+                  resolve();
+                }
+              );
+            })
+        )
+      );
+      if (collected.length > 0) {
+        activePlaces = collected;
+        status.innerHTML = `<span class="text-success">Loaded ${collected.length} live places from Google Places API.</span>`;
+      } else {
+        status.innerHTML = '<span class="text-warning">Google Places returned no results (verify Places API & billing are enabled). Showing existing list.</span>';
+      }
+      renderPlaces();
+    } catch (err) {
+      status.innerHTML = `<span class="text-danger">Google Places error: ${err.message}</span>`;
+    }
+  });
+
+  document.querySelectorAll("#serviceFilters button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeCat = btn.dataset.cat;
+      document.querySelectorAll("#serviceFilters button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderPlaces();
+    });
+  });
+
+  document.getElementById("locateMeBtn").addEventListener("click", () => {
+    if (!navigator.geolocation) return alert("Geolocation unavailable.");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        userLat = pos.coords.latitude;
+        userLon = pos.coords.longitude;
+        map.setView([userLat, userLon], 14);
+        L.marker([userLat, userLon]).addTo(map).bindPopup("You are here").openPopup();
+        renderPlaces();
+      },
+      () => alert("Could not get location permission. Centered on default city.")
+    );
+  });
+
+  document.getElementById("queryOverpassBtn").addEventListener("click", async () => {
+    const status = document.getElementById("osmStatusBanner");
+    status.innerHTML = '<span class="text-info">Querying OpenStreetMap Overpass API within 3 km...</span>';
+    const center = map.getCenter();
+    userLat = center.lat;
+    userLon = center.lng;
+    const query = `[out:json][timeout:10];(
+      node["amenity"~"hospital|fuel|charging_station|parking"](around:3000,${center.lat},${center.lng});
+      node["shop"="car_repair"](around:3000,${center.lat},${center.lng});
+    );out 45;`;
+    try {
+      const resp = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: query });
+      if (!resp.ok) throw new Error("Overpass error");
+      const json = await resp.json();
+      const osmItems = (json.elements || []).map((el) => {
+        const t = el.tags || {};
+        let cat = "roadside";
+        if (t.amenity === "hospital") cat = "hospital";
+        else if (t.amenity === "fuel") cat = "fuel";
+        else if (t.amenity === "charging_station") cat = "ev_charging";
+        else if (t.amenity === "parking") cat = "parking";
+        return {
+          name: t.name || `${catLabels[cat]} (Unnamed)`,
+          category: cat,
+          address: t["addr:street"] || t["addr:full"] || "OpenStreetMap location",
+          phone: t.phone || "",
+          lat: el.lat,
+          lon: el.lon,
+          source: "osm_overpass",
+        };
+      });
+      if (osmItems.length > 0) {
+        activePlaces = osmItems;
+        status.innerHTML = `<span class="text-success">Loaded ${osmItems.length} live places from OpenStreetMap Overpass API.</span>`;
+      } else {
+        activePlaces = [...localFallbackPlaces];
+        status.innerHTML = '<span class="text-warning">No live OSM nodes found in this area; showing local sample POIs.</span>';
+      }
+      renderPlaces();
+    } catch (_) {
+      activePlaces = [...localFallbackPlaces];
+      status.innerHTML = '<span class="text-warning">OpenStreetMap Overpass API unreachable or rate-limited. Displaying clearly labeled local sample POIs.</span>';
+      renderPlaces();
+    }
+  });
+
+  renderPlaces();
+</script>
+{% endblock %}

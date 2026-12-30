@@ -1,0 +1,202 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0c1a33">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>{% block title %}TrafficGuard AI{% endblock %} — Smart Traffic &amp; Road Safety</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="{% static 'icons/icon.svg' %}">
+  <!-- Bootstrap 5 & Icons -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <!-- Custom Dark Navy Smart-City Theme -->
+  <link rel="stylesheet" href="{% static 'css/style.css' %}?v=4">
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+<div class="tg-shell">
+  <!-- Mobile Backdrop -->
+  <div class="tg-sidebar-backdrop" id="sidebarBackdrop"></div>
+
+  <!-- Sidebar Navigation -->
+  <aside class="tg-sidebar" id="tgSidebar">
+    <div class="tg-brand">
+      <div class="tg-brand-icon"><i class="bi bi-shield-check"></i></div>
+      <div>
+        <div class="fw-bold text-white lh-1">TrafficGuard AI</div>
+        <small class="text-info" style="font-size:0.72rem;">Smart City Control</small>
+      </div>
+    </div>
+
+    <div class="tg-nav-section">Monitoring</div>
+    <a class="tg-nav-link {% if active_nav == 'dashboard' %}active{% endif %}" href="{% url 'dashboard:home' %}">
+      <i class="bi bi-grid-1x2-fill"></i> Smart Dashboard
+    </a>
+    <a class="tg-nav-link {% if active_nav == 'records' %}active{% endif %}" href="{% url 'traffic:records' %}">
+      <i class="bi bi-table"></i> Traffic Records
+    </a>
+
+    <div class="tg-nav-section">AI &amp; Computer Vision</div>
+    <a class="tg-nav-link {% if active_nav == 'prediction' %}active{% endif %}" href="{% url 'traffic:prediction' %}">
+      <i class="bi bi-graph-up-arrow"></i> AI Traffic Prediction
+    </a>
+    <a class="tg-nav-link {% if active_nav == 'vehicles' %}active{% endif %}" href="{% url 'traffic:vehicle_detection' %}">
+      <i class="bi bi-camera-video-fill"></i> Vehicle Detection
+    </a>
+    <a class="tg-nav-link {% if active_nav == 'damage' %}active{% endif %}" href="{% url 'traffic:road_damage' %}">
+      <i class="bi bi-exclamation-triangle-fill"></i> Road Damage Scan
+    </a>
+    <a class="tg-nav-link {% if active_nav == 'signals' %}active{% endif %}" href="{% url 'traffic:smart_signals' %}">
+      <i class="bi bi-stoplights-fill"></i> Smart Traffic Signals
+    </a>
+
+    <div class="tg-nav-section">Mobility &amp; Safety</div>
+    <a class="tg-nav-link {% if active_nav == 'parking' %}active{% endif %}" href="{% url 'parking:overview' %}">
+      <i class="bi bi-p-square-fill"></i> Smart Parking
+    </a>
+    <a class="tg-nav-link {% if active_nav == 'emergency' %}active{% endif %}" href="{% url 'emergency:hub' %}">
+      <i class="bi bi-truck-front-fill"></i> Emergency Assistance
+      {% if active_emergencies_count %}
+        <span class="badge bg-danger rounded-pill ms-auto">{{ active_emergencies_count }}</span>
+      {% endif %}
+    </a>
+    <a class="tg-nav-link {% if active_nav == 'services' %}active{% endif %}" href="{% url 'services:nearby' %}">
+      <i class="bi bi-geo-alt-fill"></i> Nearby Services
+    </a>
+    <a class="tg-nav-link {% if active_nav == 'safety' %}active{% endif %}" href="{% url 'dashboard:offline_safety' %}">
+      <i class="bi bi-mic-fill"></i> Voice &amp; Offline Safety
+    </a>
+
+    {% if user.is_staff %}
+      <div class="tg-nav-section">Administration</div>
+      <a class="tg-nav-link" href="/admin/">
+        <i class="bi bi-sliders"></i> Django Admin Panel
+      </a>
+    {% endif %}
+
+    <div class="mt-auto p-3 border-top border-secondary border-opacity-25">
+      {% if user.is_authenticated %}
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          <div class="overflow-hidden">
+            <div class="small fw-semibold text-white text-truncate">{{ user.get_full_name|default:user.username }}</div>
+            <div class="text-info" style="font-size:0.72rem;">{{ user.profile.get_role_display }}</div>
+          </div>
+          <a href="{% url 'accounts:logout' %}" class="btn btn-sm btn-outline-light" title="Sign out">
+            <i class="bi bi-box-arrow-right"></i>
+          </a>
+        </div>
+      {% else %}
+        <a href="{% url 'accounts:login' %}" class="btn btn-tg-primary btn-sm w-100">Sign In</a>
+      {% endif %}
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="tg-main">
+    <header class="tg-topbar">
+      <div class="d-flex align-items-center gap-2">
+        <button class="btn btn-sm btn-outline-info d-lg-none" id="sidebarToggle" type="button" aria-label="Toggle navigation">
+          <i class="bi bi-list fs-5"></i>
+        </button>
+        <div>
+          <h1 class="h5 mb-0 fw-semibold text-white">{% block page_title %}Command Center{% endblock %}</h1>
+          <small class="text-secondary d-none d-sm-inline">{% block page_subtitle %}Intelligent Traffic &amp; Road Safety Management{% endblock %}</small>
+        </div>
+      </div>
+
+      <div class="d-flex align-items-center gap-2">
+        <span id="net-status-badge" class="badge badge-soft-green d-none d-md-inline-flex align-items-center gap-1 px-2 py-1">
+          <span class="tg-status-dot bg-success"></span> Online
+        </span>
+        <span id="flask-health-pill" class="badge badge-soft-blue d-none d-sm-inline-flex align-items-center gap-1 px-2 py-1" title="Independent Flask AI Microservice">
+          <i class="bi bi-cpu"></i> Checking AI...
+        </span>
+        {% if user.is_authenticated %}
+          <a href="{% url 'accounts:profile' %}" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
+            <i class="bi bi-person-circle me-1"></i><span class="d-none d-md-inline">{{ user.username }}</span>
+          </a>
+        {% else %}
+          <a href="{% url 'accounts:login' %}" class="btn btn-sm btn-tg-primary">Login</a>
+        {% endif %}
+      </div>
+    </header>
+
+    <main class="tg-content">
+      {% if messages %}
+        <div class="mb-3">
+          {% for message in messages %}
+            <div class="alert alert-{{ message.tags }} alert-dismissible fade show py-2 px-3" role="alert">
+              {{ message }}
+              <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="px-4 py-3 border-top border-secondary border-opacity-25 text-center text-md-start d-flex flex-wrap justify-content-between align-items-center gap-2 small text-secondary">
+      <span>TrafficGuard AI • Django + Flask REST Microservice Architecture</span>
+      <span>Academic Major Project — Synthetic/simulated elements are explicitly labeled</span>
+    </footer>
+  </div>
+</div>
+
+<!-- Floating Voice Assistant Button -->
+<button class="tg-voice-fab" id="voice-fab" type="button" title="Voice Assistant (Click &amp; Speak)" aria-label="Voice Assistant">
+  <i class="bi bi-mic-fill"></i>
+</button>
+
+<!-- Bootstrap, Chart.js, Leaflet -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{% static 'js/offline_register.js' %}?v=4"></script>
+<script src="{% static 'js/voice_assistant.js' %}?v=4"></script>
+<script src="{% static 'js/google_maps_helper.js' %}?v=4"></script>
+<script>
+  // Responsive Sidebar toggle
+  const sidebar = document.getElementById("tgSidebar");
+  const backdrop = document.getElementById("sidebarBackdrop");
+  const toggleBtn = document.getElementById("sidebarToggle");
+  function closeSidebar() {
+    sidebar?.classList.remove("open");
+    backdrop?.classList.remove("open");
+  }
+  toggleBtn?.addEventListener("click", () => {
+    sidebar?.classList.toggle("open");
+    backdrop?.classList.toggle("open");
+  });
+  backdrop?.addEventListener("click", closeSidebar);
+
+  // Refresh live Flask AI health badge
+  (function checkFlaskAI() {
+    const pill = document.getElementById("flask-health-pill");
+    if (!pill) return;
+    fetch("{% url 'dashboard:api_ai_health' %}")
+      .then((r) => r.json())
+      .then((res) => {
+        if (res.online) {
+          pill.className = "badge badge-soft-green d-none d-sm-inline-flex align-items-center gap-1 px-2 py-1";
+          pill.innerHTML = '<i class="bi bi-cpu"></i> AI Service Online';
+        } else {
+          pill.className = "badge badge-soft-red d-none d-sm-inline-flex align-items-center gap-1 px-2 py-1";
+          pill.innerHTML = '<i class="bi bi-cpu"></i> AI Service Offline';
+          pill.title = res.error || "Flask AI microservice unreachable";
+        }
+      })
+      .catch(() => {
+        pill.className = "badge badge-soft-red d-none d-sm-inline-flex align-items-center gap-1 px-2 py-1";
+        pill.innerHTML = '<i class="bi bi-cpu"></i> AI Offline';
+      });
+  })();
+</script>
+{% block extra_js %}{% endblock %}
+</body>
+</html>

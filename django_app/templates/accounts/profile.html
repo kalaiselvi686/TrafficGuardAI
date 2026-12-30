@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}My Profile{% endblock %}
+{% block page_title %}Account &amp; Profile{% endblock %}
+{% block page_subtitle %}Manage your TrafficGuard AI user profile and emergency contact{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="tg-card text-center">
+      <div class="tg-brand-icon mx-auto mb-3" style="width:72px;height:72px;font-size:2rem;">
+        <i class="bi bi-person-fill"></i>
+      </div>
+      <h2 class="h5 text-white mb-1">{{ user.get_full_name|default:user.username }}</h2>
+      <div class="badge badge-soft-blue px-3 py-1 mb-3">{{ profile.get_role_display }}</div>
+      <p class="small text-secondary mb-1"><i class="bi bi-envelope me-1"></i>{{ user.email|default:"No email set" }}</p>
+      <p class="small text-secondary mb-1"><i class="bi bi-geo-alt me-1"></i>{{ profile.city }}</p>
+      <p class="small text-secondary mb-0"><i class="bi bi-clock me-1"></i>Joined {{ user.date_joined|date:"M d, Y" }}</p>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="tg-card">
+      <div class="tg-card-header">
+        <h2 class="tg-card-title"><i class="bi bi-pencil-square text-info"></i> Update Profile Details</h2>
+      </div>
+      <form method="post">
+        {% csrf_token %}
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label">First Name</label>
+            {{ form.first_name }}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Last Name</label>
+            {{ form.last_name }}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Email Address</label>
+            {{ form.email }}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Phone Number</label>
+            {{ form.phone }}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">City</label>
+            {{ form.city }}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Emergency Contact Number</label>
+            {{ form.emergency_contact }}
+          </div>
+        </div>
+        <div class="mt-4 d-flex gap-2">
+          <button type="submit" class="btn btn-tg-primary px-4"><i class="bi bi-save me-1"></i> Save Changes</button>
+          <a href="{% url 'dashboard:home' %}" class="btn btn-outline-secondary">Back to Dashboard</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

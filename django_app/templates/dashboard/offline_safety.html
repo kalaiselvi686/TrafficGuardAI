@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Voice Assistant & Offline Safety{% endblock %}
+{% block page_title %}Voice Assistant &amp; Offline Safety{% endblock %}
+{% block page_subtitle %}Hands-free browser speech commands &amp; Service Worker cached emergency guides{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <!-- Voice Assistant Card -->
+  <div class="col-lg-5">
+    <div class="tg-card h-100">
+      <div class="tg-card-header">
+        <h2 class="tg-card-title"><i class="bi bi-mic-fill text-info"></i> Browser Voice Assistant</h2>
+        <span class="badge badge-soft-blue">Web Speech API</span>
+      </div>
+
+      <div id="voice-support-banner" class="alert alert-info py-2 px-3 small mb-3">
+        Detecting browser speech recognition capabilities...
+      </div>
+
+      <div class="text-center p-4 rounded-3 mb-3" style="background:rgba(56,189,248,0.06); border:1px dashed var(--border-strong);">
+        <button id="page-voice-btn" type="button" class="btn btn-tg-primary btn-lg rounded-circle mb-3" style="width:72px;height:72px;">
+          <i class="bi bi-mic-fill fs-3"></i>
+        </button>
+        <div id="voice-status-text" class="small text-light mb-1">Tap the microphone or use a quick command below.</div>
+        <div id="voice-transcript" class="small text-info fst-italic"></div>
+      </div>
+
+      <div class="small text-secondary fw-semibold mb-2">Quick Commands (Works in every browser):</div>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-sm btn-outline-info" onclick="TrafficGuardVoice.runCommand('open dashboard')">Open Dashboard</button>
+        <button type="button" class="btn btn-sm btn-outline-info" onclick="TrafficGuardVoice.runCommand('predict traffic')">Predict Traffic</button>
+        <button type="button" class="btn btn-sm btn-outline-info" onclick="TrafficGuardVoice.runCommand('check parking')">Smart Parking</button>
+        <button type="button" class="btn btn-sm btn-outline-info" onclick="TrafficGuardVoice.runCommand('smart signals')">Smart Signals</button>
+        <button type="button" class="btn btn-sm btn-outline-danger" onclick="TrafficGuardVoice.runCommand('emergency help')">Emergency Help</button>
+        <button type="button" class="btn btn-sm btn-outline-warning" onclick="TrafficGuardVoice.runCommand('read safety tips')">Read Safety Tips Aloud</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Offline Status & Emergency Numbers -->
+  <div class="col-lg-7">
+    <div class="tg-card mb-4">
+      <div class="tg-card-header">
+        <h2 class="tg-card-title"><i class="bi bi-cloud-check-fill text-success"></i> Offline Safety Cache Status</h2>
+        <span class="badge badge-soft-green">PWA Service Worker</span>
+      </div>
+      <p id="sw-cache-status" class="small text-secondary mb-0">Registering service worker for offline emergency access...</p>
+    </div>
+
+    <div class="tg-card">
+      <div class="tg-card-header">
+        <h2 class="tg-card-title"><i class="bi bi-telephone-fill text-danger"></i> Essential Emergency Contacts (India)</h2>
+      </div>
+      <div class="row g-3">
+        {% for c in emergency_contacts %}
+          <div class="col-sm-6">
+            <div class="p-3 rounded-3 h-100" style="background:rgba(248,113,113,0.07); border:1px solid rgba(248,113,113,0.28);">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="fw-semibold text-white small">{{ c.name }}</span>
+                <a href="tel:{{ c.number }}" class="badge bg-danger fs-6 text-decoration-none">{{ c.number }}</a>
+              </div>
+              <div class="small text-secondary">{{ c.desc }}</div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Offline Cached First-Aid & Safety Checklists -->
+<div class="row g-3 mt-1">
+  {% for guide in safety_guides %}
+    <div class="col-md-6">
+      <div class="tg-card h-100">
+        <div class="tg-card-header">
+          <h3 class="tg-card-title"><i class="bi {{ guide.icon }} text-info"></i> {{ guide.title }}</h3>
+          <button type="button" class="btn btn-sm btn-outline-info" onclick="TrafficGuardVoice.speak('{{ guide.title }}. {{ guide.steps|join:' ' }}')">
+            <i class="bi bi-volume-up-fill"></i> Listen
+          </button>
+        </div>
+        <ol class="small text-light mb-0 ps-3 d-flex flex-column gap-2">
+          {% for step in guide.steps %}
+            <li>{{ step }}</li>
+          {% endfor %}
+        </ol>
+      </div>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Road Damage Detection{% endblock %}
+{% block page_title %}Road Damage &amp; Pothole Detection{% endblock %}
+{% block page_subtitle %}Upload road surface photos to flag potholes, cracks, and repair priority{% endblock %}
+
+{% block content %}
+<div class="row g-4 mb-4">
+  <div class="col-lg-4">
+    <div class="tg-card h-100">
+      <div class="tg-card-header"><h2 class="tg-card-title"><i class="bi bi-upload text-info"></i> Submit Road Image</h2></div>
+      <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <div class="mb-3"><label class="form-label">Location Name</label>{{ form.location_name }}</div>
+        <div class="row g-2 mb-3">
+          <div class="col-6"><label class="form-label">Latitude</label>{{ form.latitude }}</div>
+          <div class="col-6"><label class="form-label">Longitude</label>{{ form.longitude }}</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Road Surface Photo</label>
+          {{ form.road_image }}
+          {% for err in form.road_image.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+        </div>
+        <button type="submit" class="btn btn-tg-primary w-100 py-2">
+          <i class="bi bi-shield-exclamation me-1"></i> Scan Road Surface
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="tg-card h-100">
+      <div class="tg-card-header">
+        <h2 class="tg-card-title"><i class="bi bi-eye-fill text-info"></i> Latest Damage Assessment</h2>
+        {% if latest_report %}
+          {% if latest_report.is_demo %}
+            <span class="badge badge-soft-amber">DEMONSTRATION ANALYSIS</span>
+          {% else %}
+            <span class="badge badge-soft-green">PRETRAINED ONNX AI</span>
+          {% endif %}
+        {% endif %}
+      </div>
+
+      {% if latest_report %}
+        {% if latest_report.is_demo %}
+          <div class="demo-banner mb-3">
+            <i class="bi bi-info-circle-fill me-1"></i> {{ latest_report.notice }}
+          </div>
+        {% endif %}
+        <div class="row g-2 mb-3 text-center">
+          <div class="col-4"><div class="p-2 rounded-3" style="background:#0a162e;"><div class="small text-secondary">Overall Severity</div><div class="h5 mb-0 {% if latest_report.overall_severity == 'Severe' %}text-danger{% elif latest_report.overall_severity == 'Moderate' %}text-warning{% else %}text-info{% endif %}">{{ latest_report.overall_severity }}</div></div></div>
+          <div class="col-4"><div class="p-2 rounded-3" style="background:#0a162e;"><div class="small text-secondary">Flagged Areas</div><div class="h5 text-white mb-0">{{ latest_report.damage_count }}</div></div></div>
+          <div class="col-4"><div class="p-2 rounded-3" style="background:#0a162e;"><div class="small text-secondary">Est. Area %</div><div class="h5 text-warning mb-0">{{ latest_report.estimated_area_percent }}%</div></div></div>
+        </div>
+        {% if latest_report.annotated_image %}
+          <div class="text-center rounded-3 overflow-hidden border border-secondary border-opacity-25 bg-black mb-3">
+            <img src="{{ latest_report.annotated_image.url }}" alt="Annotated road damage image" class="img-fluid" style="max-height:380px;">
+          </div>
+        {% endif %}
+        <div class="small text-light"><strong>Recommended Action:</strong> {{ latest_report.recommendation }}</div>
+      {% else %}
+        <div class="text-center py-5 text-secondary">
+          <i class="bi bi-image fs-1 d-block mb-2 text-info opacity-50"></i>
+          Upload a road photograph to detect candidate potholes or surface cracks.
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="tg-card">
+  <div class="tg-card-header"><h2 class="tg-card-title"><i class="bi bi-list-check text-info"></i> Reported Road Damage Log</h2></div>
+  <div class="table-responsive">
+    <table class="table table-tg table-hover align-middle">
+      <thead><tr><th>Location</th><th>Severity</th><th>Areas</th><th>Mode</th><th>Status</th><th>Update</th></tr></thead>
+      <tbody>
+        {% for r in reports %}
+          <tr>
+            <td><div class="fw-semibold text-white">{{ r.location_name }}</div><div class="small text-secondary">{{ r.created_at|date:"M d, Y H:i" }}</div></td>
+            <td>
+              {% if r.overall_severity == 'Severe' %}<span class="badge badge-soft-red">Severe</span>
+              {% elif r.overall_severity == 'Moderate' %}<span class="badge badge-soft-amber">Moderate</span>
+              {% else %}<span class="badge badge-soft-blue">{{ r.overall_severity }}</span>{% endif %}
+            </td>
+            <td>{{ r.damage_count }}</td>
+            <td>{% if r.is_demo %}<span class="badge badge-soft-amber">Demo</span>{% else %}<span class="badge badge-soft-green">AI</span>{% endif %}</td>
+            <td><span class="badge bg-secondary">{{ r.get_status_display }}</span></td>
+            <td>
+              <form method="post" action="{% url 'traffic:damage_status' r.pk %}" class="d-flex gap-1">
+                {% csrf_token %}
+                <select name="status" class="form-select form-select-sm" style="width:140px;">
+                  <option value="open" {% if r.status == 'open' %}selected{% endif %}>Open</option>
+                  <option value="scheduled" {% if r.status == 'scheduled' %}selected{% endif %}>Scheduled</option>
+                  <option value="resolved" {% if r.status == 'resolved' %}selected{% endif %}>Resolved</option>
+                </select>
+                <button class="btn btn-sm btn-outline-info" type="submit">Save</button>
+              </form>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="text-center text-secondary py-3">No road damage reports submitted yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

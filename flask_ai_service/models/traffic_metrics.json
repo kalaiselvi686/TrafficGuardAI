@@ -1,0 +1,150 @@
+{
+  "model_name": "RandomForestClassifier",
+  "dataset_source": "Synthetic urban traffic dataset (data/traffic_dataset.csv)",
+  "is_synthetic_data": true,
+  "trained_at": "2026-12-29T14:51:13.395836+00:00",
+  "total_samples": 3600,
+  "train_samples": 2880,
+  "test_samples": 720,
+  "class_labels": [
+    "Low",
+    "Medium",
+    "High"
+  ],
+  "class_distribution": {
+    "Low": 947,
+    "Medium": 1162,
+    "High": 1491
+  },
+  "accuracy": 0.8833,
+  "precision_macro": 0.879,
+  "recall_macro": 0.8822,
+  "f1_macro": 0.8804,
+  "confusion_matrix": [
+    [
+      175,
+      15,
+      0
+    ],
+    [
+      23,
+      187,
+      22
+    ],
+    [
+      0,
+      24,
+      274
+    ]
+  ],
+  "classification_report": {
+    "Low": {
+      "precision": 0.8838383838383839,
+      "recall": 0.9210526315789473,
+      "f1-score": 0.9020618556701031,
+      "support": 190.0
+    },
+    "Medium": {
+      "precision": 0.827433628318584,
+      "recall": 0.8060344827586207,
+      "f1-score": 0.8165938864628821,
+      "support": 232.0
+    },
+    "High": {
+      "precision": 0.9256756756756757,
+      "recall": 0.9194630872483222,
+      "f1-score": 0.9225589225589226,
+      "support": 298.0
+    },
+    "accuracy": 0.8833333333333333,
+    "macro avg": {
+      "precision": 0.8789825626108811,
+      "recall": 0.8821834005286301,
+      "f1-score": 0.880404888230636,
+      "support": 720.0
+    },
+    "weighted avg": {
+      "precision": 0.8829795084035498,
+      "recall": 0.8833333333333333,
+      "f1-score": 0.8830056849434267,
+      "support": 720.0
+    }
+  },
+  "feature_importances": [
+    {
+      "feature": "vehicle_count",
+      "importance": 0.4049
+    },
+    {
+      "feature": "avg_speed_kmh",
+      "importance": 0.2341
+    },
+    {
+      "feature": "hour",
+      "importance": 0.1046
+    },
+    {
+      "feature": "visibility_km",
+      "importance": 0.0474
+    },
+    {
+      "feature": "road_incident",
+      "importance": 0.0449
+    },
+    {
+      "feature": "signal_green_sec",
+      "importance": 0.0434
+    },
+    {
+      "feature": "junction_type",
+      "importance": 0.0344
+    },
+    {
+      "feature": "temperature_c",
+      "importance": 0.0336
+    },
+    {
+      "feature": "public_event",
+      "importance": 0.0272
+    },
+    {
+      "feature": "weather",
+      "importance": 0.0184
+    },
+    {
+      "feature": "day_type",
+      "importance": 0.007
+    }
+  ],
+  "feature_columns": [
+    "hour",
+    "day_type",
+    "weather",
+    "junction_type",
+    "vehicle_count",
+    "avg_speed_kmh",
+    "temperature_c",
+    "visibility_km",
+    "road_incident",
+    "public_event",
+    "signal_green_sec"
+  ],
+  "categorical_choices": {
+    "day_type": [
+      "Weekday",
+      "Weekend"
+    ],
+    "weather": [
+      "Clear",
+      "Fog",
+      "Rain",
+      "Storm"
+    ],
+    "junction_type": [
+      "Arterial",
+      "Downtown",
+      "Highway",
+      "Residential"
+    ]
+  }
+}

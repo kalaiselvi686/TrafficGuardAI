@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block title %}Emergency EMG-{{ emg.pk }}{% endblock %}
+{% block page_title %}Emergency Dispatch EMG-{{ emg.pk }}{% endblock %}
+{% block page_subtitle %}{{ emg.origin_label }} → {{ emg.hospital.name }}{% endblock %}
+
+{% block content %}
+<div class="demo-banner mb-3">
+  <i class="bi bi-info-circle-fill me-1"></i>
+  <strong>Route Source:</strong> <code>{{ emg.route_source }}</code> — {{ emg.disclaimer }}
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="tg-card mb-3">
+      <div class="tg-card-header flex-wrap">
+        <h2 class="tg-card-title"><i class="bi bi-sign-turn-right-fill text-info"></i> Recommended Route</h2>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <a class="btn btn-sm btn-outline-light" target="_blank" rel="noopener"
+             href="https://www.google.com/maps/dir/?api=1&origin={{ emg.origin_lat }},{{ emg.origin_lon }}&destination={{ emg.hospital.latitude }},{{ emg.hospital.longitude }}&travelmode=driving">
+            <i class="bi bi-google me-1"></i>Navigate in Google Maps
+          </a>
+          <div class="btn-group btn-group-sm" role="group">
+            <button type="button" class="btn btn-tg-primary" id="detOsmBtn">OSM</button>
+            <button type="button" class="btn btn-outline-info" id="detGmapBtn"><i class="bi bi-google me-1"></i>Google Maps</button>
+          </div>
+          <span class="badge bg-danger">{{ emg.get_status_display }}</span>
+        </div>
+      </div>
+      <div id="detailMap" class="tg-map mb-3"></div>
+      <div id="detailGMap" class="tg-map mb-3 d-none"></div>
+      <div class="row g-2 text-center">
+        <div class="col-4"><div class="p-2 rounded-3" style="background:#0a162e;"><div class="small text-secondary">Distance</div><div class="h5 text-info mb-0">{{ emg.distance_km }} km</div></div></div>
+        <div class="col-4"><div class="p-2 rounded-3" style="background:#0a162e;"><div class="small text-secondary">Sim. ETA</div><div class="h5 text-warning mb-0">{{ emg.eta_minutes }} min</div></div></div>
+        <div class="col-4"><div class="p-2 rounded-3" style="background:#0a162e;"><div class="small text-secondary">Severity</div><div class="h5 text-danger mb-0">{{ emg.severity }}</div></div></div>
+      </div>
+    </div>
+
+    <div class="tg-card">
+      <h3 class="tg-card-title mb-2"><i class="bi bi-list-ol text-info"></i> Route Instructions</h3>
+      <ol class="small text-light mb-2 ps-3 d-flex flex-column gap-1">
+        {% for step in emg.steps_json %}<li>{{ step }}</li>{% endfor %}
+      </ol>
+      {% if emg.signal_corridor_advice %}
+        <div class="p-2 rounded-3 small mt-2" style="background:rgba(52,211,153,0.1); border:1px solid rgba(52,211,153,0.35);">
+          <strong class="text-success">Signal Corridor Advice:</strong> {{ emg.signal_corridor_advice }}
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="tg-card mb-3">
+      <div class="tg-card-header"><h2 class="tg-card-title"><i class="bi bi-arrow-right-circle text-info"></i> Simulated Status Tracking</h2></div>
+      <div class="d-flex flex-wrap gap-2 mb-3">
+        {% if emg.next_status %}
+          <form method="post" action="{% url 'emergency:update_status' emg.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="advance">
+            <button type="submit" class="btn btn-tg-primary">
+              <i class="bi bi-skip-forward-fill me-1"></i> Advance to Next Stage
+            </button>
+          </form>
+        {% endif %}
+        {% if emg.status != 'completed' and emg.status != 'cancelled' %}
+          <form method="post" action="{% url 'emergency:update_status' emg.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="cancel">
+            <button type="submit" class="btn btn-outline-danger">Cancel</button>
+          </form>
+        {% endif %}
+        <a href="{% url 'emergency:hub' %}" class="btn btn-outline-secondary">All Requests</a>
+      </div>
+
+      <h3 class="small text-uppercase text-secondary fw-semibold mb-2">Timeline Log</h3>
+      <div class="d-flex flex-column gap-2">
+        {% for log in logs %}
+          <div class="p-2 rounded-3" style="background:#0a162e; border-left:3px solid #38bdf8;">
+            <div class="d-flex justify-content-between small">
+              <strong class="text-white">{{ log.get_status_display }}</strong>
+              <span class="text-secondary">{{ log.created_at|date:"H:i:s" }}</span>
+            </div>
+            <div class="small text-secondary">{{ log.note }}</div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="tg-card">
+      <h3 class="tg-card-title mb-2"><i class="bi bi-hospital text-danger"></i> Destination Hospital</h3>
+      <div class="fw-semibold text-white">{{ emg.hospital.name }}</div>
+      <div class="small text-secondary mb-1">{{ emg.hospital.address }}</div>
+      <div class="small text-info"><i class="bi bi-telephone me-1"></i>{{ emg.hospital.emergency_phone }} • {{ emg.hospital.get_capacity_status_display }}</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const coords = {{ route_json|safe }};
+  const map = L.map("detailMap").setView([{{ emg.origin_lat }}, {{ emg.origin_lon }}], 13);
+  TrafficGuardGMaps.addLeafletBaseLayers(map);
+
+  L.marker([{{ emg.origin_lat }}, {{ emg.origin_lon }}]).addTo(map).bindPopup("<strong>Origin:</strong> {{ emg.origin_label|escapejs }}");
+  L.circleMarker([{{ emg.hospital.latitude }}, {{ emg.hospital.longitude }}], { radius: 10, color: "#ef4444", fillColor: "#f87171", fillOpacity: 0.9 })
+    .addTo(map).bindPopup("<strong>🏥 {{ emg.hospital.name|escapejs }}</strong>");
+
+  if (coords && coords.length >= 2) {
+    const poly = L.polyline(coords, { color: "#ef4444", weight: 5, opacity: 0.9 }).addTo(map);
+    map.fitBounds(poly.getBounds(), { padding: [32, 32] });
+  }
+
+  // Google Maps Directions + Live Traffic Layer toggle
+  const detOsmEl = document.getElementById("detailMap");
+  const detGmEl = document.getElementById("detailGMap");
+  const detOsmBtn = document.getElementById("detOsmBtn");
+  const detGmBtn = document.getElementById("detGmapBtn");
+  let detGMap = null;
+
+  detOsmBtn?.addEventListener("click", () => {
+    detOsmEl.classList.remove("d-none");
+    detGmEl.classList.add("d-none");
+    detOsmBtn.className = "btn btn-tg-primary";
+    detGmBtn.className = "btn btn-outline-info";
+    setTimeout(() => map.invalidateSize(), 120);
+  });
+
+  detGmBtn?.addEventListener("click", async () => {
+    detOsmEl.classList.add("d-none");
+    detGmEl.classList.remove("d-none");
+    detGmBtn.className = "btn btn-tg-primary";
+    detOsmBtn.className = "btn btn-outline-info";
+    const apiKey = "{{ google_maps_api_key|escapejs }}";
+    if (!apiKey) {
+      TrafficGuardGMaps.showSetupNotice(detGmEl, {
+        originLat: {{ emg.origin_lat }},
+        originLon: {{ emg.origin_lon }},
+        destLat: {{ emg.hospital.latitude }},
+        destLon: {{ emg.hospital.longitude }},
+      });
+      return;
+    }
+    try {
+      await TrafficGuardGMaps.load(apiKey);
+      if (!detGMap) {
+        detGMap = TrafficGuardGMaps.createDarkMap(detGmEl, {{ emg.origin_lat }}, {{ emg.origin_lon }}, 13);
+        new google.maps.TrafficLayer().setMap(detGMap);
+        const dirSvc = new google.maps.DirectionsService();
+        const dirRenderer = new google.maps.DirectionsRenderer({ map: detGMap });
+        dirSvc.route(
+          {
+            origin: { lat: {{ emg.origin_lat }}, lng: {{ emg.origin_lon }} },
+            destination: { lat: {{ emg.hospital.latitude }}, lng: {{ emg.hospital.longitude }} },
+            travelMode: google.maps.TravelMode.DRIVING,
+          },
+          (result, status) => {
+            if (status === "OK") {
+              dirRenderer.setDirections(result);
+            } else if (coords && coords.length >= 2) {
+              new google.maps.Polyline({
+                path: coords.map((pt) => ({ lat: pt[0], lng: pt[1] })),
+                strokeColor: "#ef4444",
+                strokeWeight: 5,
+                map: detGMap,
+              });
+            }
+          }
+        );
+      }
+    } catch (err) {
+      detGmEl.innerHTML = `<div class="alert alert-danger m-3">${err.message}</div>`;
+    }
+  });
+</script>
+{% endblock %}

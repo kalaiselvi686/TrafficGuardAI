@@ -1,0 +1,43 @@
+# Render Blueprint for TrafficGuard AI
+# Deploys the independent Flask AI microservice and Django web app separately.
+services:
+  - type: web
+    name: trafficguard-flask-ai
+    env: python
+    rootDir: flask_ai_service
+    plan: free
+    buildCommand: pip install -r requirements.txt && python ml/train_traffic_model.py
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    healthCheckPath: /api/health
+    envVars:
+      - key: FLASK_DEBUG
+        value: "False"
+      - key: ALLOWED_ORIGINS
+        value: "https://trafficguard-django-web.onrender.com"
+      - key: MAX_CONTENT_LENGTH_MB
+        value: "25"
+
+  - type: web
+    name: trafficguard-django-web
+    env: python
+    rootDir: django_app
+    plan: free
+    buildCommand: bash build.sh
+    startCommand: gunicorn trafficguard.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    envVars:
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_ALLOWED_HOSTS
+        value: ".onrender.com,localhost,127.0.0.1"
+      - key: FLASK_AI_BASE_URL
+        value: "https://trafficguard-flask-ai.onrender.com"
+      - key: FLASK_AI_TIMEOUT
+        value: "20"
+      # IMPORTANT: For persistent production data, attach a Render PostgreSQL
+      # database (DATABASE_URL) or mount a Render Persistent Disk and set SQLITE_PATH.
+      # - key: DATABASE_URL
+      #   fromDatabase:
+      #     name: trafficguard-db
+      #     property: connectionString

@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}Smart Parking{% endblock %}
+{% block page_title %}Smart Parking Management{% endblock %}
+{% block page_subtitle %}Real-time Django ORM parking slots, atomic reservations, availability &amp; release{% endblock %}
+
+{% block content %}
+<!-- KPI Strip -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3"><div class="tg-kpi"><div><div class="tg-kpi-label">Total Spaces</div><div class="tg-kpi-value">{{ total_slots }}</div></div><div class="tg-kpi-icon" style="background:rgba(56,189,248,0.16);color:#38bdf8;"><i class="bi bi-p-square-fill"></i></div></div></div>
+  <div class="col-6 col-md-3"><div class="tg-kpi"><div><div class="tg-kpi-label">Available</div><div class="tg-kpi-value text-success">{{ available_slots }}</div></div><div class="tg-kpi-icon" style="background:rgba(52,211,153,0.16);color:#34d399;"><i class="bi bi-check-circle-fill"></i></div></div></div>
+  <div class="col-6 col-md-3"><div class="tg-kpi"><div><div class="tg-kpi-label">Reserved</div><div class="tg-kpi-value text-danger">{{ reserved_slots }}</div></div><div class="tg-kpi-icon" style="background:rgba(248,113,113,0.16);color:#f87171;"><i class="bi bi-car-front-fill"></i></div></div></div>
+  <div class="col-6 col-md-3"><div class="tg-kpi"><div><div class="tg-kpi-label">Maintenance</div><div class="tg-kpi-value text-warning">{{ maintenance_slots }}</div></div><div class="tg-kpi-icon" style="background:rgba(251,191,36,0.16);color:#fbbf24;"><i class="bi bi-tools"></i></div></div></div>
+</div>
+
+<!-- Parking Lots Overview -->
+<div class="row g-3 mb-4">
+  {% for lot in lots %}
+    <div class="col-md-4">
+      <div class="tg-card h-100">
+        <div class="d-flex justify-content-between align-items-start mb-2">
+          <div>
+            <h3 class="h6 fw-bold text-white mb-0">{{ lot.name }}</h3>
+            <small class="text-secondary">{{ lot.address }}</small>
+          </div>
+          <span class="badge badge-soft-blue">₹{{ lot.hourly_rate }}/hr</span>
+        </div>
+        <div class="d-flex justify-content-between small mb-1">
+          <span class="text-success">{{ lot.available_spaces }} available</span>
+          <span class="text-secondary">{{ lot.occupancy_percent }}% occupied</span>
+        </div>
+        <div class="progress mb-2" style="height:8px; background:#060d1f;">
+          <div class="progress-bar {% if lot.occupancy_percent >= 80 %}bg-danger{% elif lot.occupancy_percent >= 50 %}bg-warning{% else %}bg-success{% endif %}" style="width:{{ lot.occupancy_percent }}%;"></div>
+        </div>
+        <div class="d-flex justify-content-between align-items-center mt-2 gap-1">
+          <small class="text-info">{% if lot.has_ev_charging %}<i class="bi bi-lightning-charge-fill"></i> EV Ready{% else %}Standard Lot{% endif %}</small>
+          <div class="d-flex gap-1">
+            <a href="https://www.google.com/maps/dir/?api=1&destination={{ lot.latitude }},{{ lot.longitude }}&travelmode=driving" target="_blank" rel="noopener" class="btn btn-sm btn-outline-light" title="Directions in Google Maps">
+              <i class="bi bi-google"></i>
+            </a>
+            <a href="?lot={{ lot.id }}" class="btn btn-sm btn-outline-info">Filter Slots</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  {% endfor %}
+</div>
+
+<!-- Filters + Slot Grid -->
+<div class="tg-card mb-4">
+  <div class="tg-card-header flex-wrap">
+    <h2 class="tg-card-title"><i class="bi bi-grid-3x3-gap-fill text-info"></i> Parking Slots</h2>
+    <form method="get" class="d-flex flex-wrap gap-2">
+      <select name="lot" class="form-select form-select-sm" style="width:180px;">
+        <option value="">All Parking Lots</option>
+        {% for lot in lots %}
+          <option value="{{ lot.id }}" {% if selected_lot_id == lot.id|stringformat:"s" %}selected{% endif %}>{{ lot.name }}</option>
+        {% endfor %}
+      </select>
+      <select name="status" class="form-select form-select-sm" style="width:130px;">
+        <option value="">All Statuses</option>
+        <option value="available" {% if status_filter == 'available' %}selected{% endif %}>Available</option>
+        <option value="reserved" {% if status_filter == 'reserved' %}selected{% endif %}>Reserved</option>
+        <option value="maintenance" {% if status_filter == 'maintenance' %}selected{% endif %}>Maintenance</option>
+      </select>
+      <select name="type" class="form-select form-select-sm" style="width:130px;">
+        <option value="">All Types</option>
+        <option value="standard" {% if type_filter == 'standard' %}selected{% endif %}>Standard</option>
+        <option value="ev" {% if type_filter == 'ev' %}selected{% endif %}>EV Charging</option>
+        <option value="bike" {% if type_filter == 'bike' %}selected{% endif %}>Two-Wheeler</option>
+        <option value="accessible" {% if type_filter == 'accessible' %}selected{% endif %}>Accessible</option>
+      </select>
+      <button type="submit" class="btn btn-sm btn-tg-primary">Filter</button>
+      <a href="{% url 'parking:overview' %}" class="btn btn-sm btn-outline-secondary">Reset</a>
+    </form>
+  </div>
+
+  <div class="row g-3">
+    {% for slot in slots %}
+      <div class="col-6 col-md-4 col-xl-3">
+        <div class="parking-slot {{ slot.status }} h-100 d-flex flex-column justify-content-between">
+          <div>
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <strong class="text-white">{{ slot.slot_code }}</strong>
+              <span class="badge {% if slot.status == 'available' %}bg-success{% elif slot.status == 'reserved' %}bg-danger{% else %}bg-warning text-dark{% endif %}">
+                {{ slot.get_status_display }}
+              </span>
+            </div>
+            <div class="small text-secondary text-truncate">{{ slot.lot.name }}</div>
+            <div class="small text-info mb-2">Floor {{ slot.floor }} • {{ slot.get_slot_type_display }}</div>
+          </div>
+
+          {% if slot.status == 'available' %}
+            <form method="post" action="{% url 'parking:reserve' slot.id %}" class="d-flex flex-column gap-1">
+              {% csrf_token %}
+              <input type="text" name="vehicle_number" class="form-control form-control-sm" placeholder="KA-01-AB-1234" required>
+              <div class="d-flex gap-1">
+                <input type="number" name="expected_hours" class="form-control form-control-sm" min="1" max="72" value="2" style="width:70px;" title="Hours">
+                <button type="submit" class="btn btn-sm btn-success flex-grow-1">Reserve</button>
+              </div>
+            </form>
+          {% elif slot.status == 'reserved' %}
+            <div class="small text-danger mt-2"><i class="bi bi-lock-fill me-1"></i>Currently occupied</div>
+          {% else %}
+            <div class="small text-warning mt-2"><i class="bi bi-wrench me-1"></i>Under maintenance</div>
+          {% endif %}
+        </div>
+      </div>
+    {% empty %}
+      <div class="col-12 text-center text-secondary py-4">No matching parking slots found.</div>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- My Reservations Table -->
+<div class="tg-card">
+  <div class="tg-card-header">
+    <h2 class="tg-card-title"><i class="bi bi-ticket-perforated-fill text-info"></i> My Parking Reservations</h2>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-tg table-hover align-middle">
+      <thead><tr><th>Slot</th><th>Lot</th><th>Vehicle</th><th>Hours</th><th>Est. Fee</th><th>Reserved At</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for res in my_reservations %}
+          <tr>
+            <td class="fw-bold text-white">{{ res.slot.slot_code }}</td>
+            <td>{{ res.slot.lot.name }}</td>
+            <td><code>{{ res.vehicle_number }}</code></td>
+            <td>{{ res.expected_hours }}h</td>
+            <td>₹{{ res.estimated_fee }}</td>
+            <td class="small text-secondary">{{ res.reserved_at|date:"M d, H:i" }}</td>
+            <td>
+              {% if res.is_active %}<span class="badge badge-soft-red">Active</span>
+              {% else %}<span class="badge badge-soft-green">Released</span>{% endif %}
+            </td>
+            <td>
+              {% if res.is_active %}
+                <form method="post" action="{% url 'parking:release' res.id %}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-outline-warning">Release Slot</button>
+                </form>
+              {% else %}
+                <span class="small text-secondary">{{ res.released_at|date:"H:i" }}</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8" class="text-center text-secondary py-3">You have no reservations yet. Pick any green slot above!</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

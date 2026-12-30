@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Vehicle Detection{% endblock %}
+{% block page_title %}Vehicle Detection &amp; Counting{% endblock %}
+{% block page_subtitle %}Upload traffic videos or images for Flask OpenCV object detection &amp; vehicle counting{% endblock %}
+
+{% block content %}
+<div class="row g-4 mb-4">
+  <div class="col-lg-4">
+    <div class="tg-card h-100">
+      <div class="tg-card-header">
+        <h2 class="tg-card-title"><i class="bi bi-cloud-upload-fill text-info"></i> Upload Video or Image</h2>
+      </div>
+      <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <div class="mb-3">
+          <label class="form-label">Camera / Junction Label</label>
+          {{ form.location_label }}
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Traffic Video or Image</label>
+          {{ form.media_file }}
+          <div class="form-text text-secondary">Accepted: MP4, AVI, MOV, MKV, WEBM, JPG, PNG, WEBP.</div>
+          {% for err in form.media_file.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+        </div>
+        <button type="submit" class="btn btn-tg-primary w-100 py-2">
+          <i class="bi bi-search me-1"></i> Analyze Vehicles via Flask AI
+        </button>
+      </form>
+
+      <div class="mt-4 p-3 rounded-3 small text-secondary" style="background:rgba(56,189,248,0.06); border:1px solid var(--border-subtle);">
+        <strong class="text-info d-block mb-1"><i class="bi bi-layers me-1"></i>Pretrained Model Support</strong>
+        Supports <code>yolov8n.pt</code> or OpenCV DNN <code>MobileNetSSD_deploy</code> weights inside <code>flask_ai_service/models/</code>. When absent, Flask gracefully switches to a clearly labeled <strong>Demonstration Mode</strong>.
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="tg-card h-100">
+      <div class="tg-card-header">
+        <h2 class="tg-card-title"><i class="bi bi-bounding-box text-info"></i> Latest Detection Result</h2>
+        {% if latest_job %}
+          {% if latest_job.is_demo %}
+            <span class="badge badge-soft-amber">DEMO MODE (NOT AI WEIGHTS)</span>
+          {% else %}
+            <span class="badge badge-soft-green">AI MODEL: {{ latest_job.backend_used }}</span>
+          {% endif %}
+        {% endif %}
+      </div>
+
+      {% if latest_job %}
+        {% if latest_job.is_demo %}
+          <div class="demo-banner mb-3"><i class="bi bi-exclamation-triangle-fill me-1"></i> {{ latest_job.notice }}</div>
+        {% endif %}
+
+        <div class="row g-2 mb-3 text-center">
+          <div class="col"><div class="p-2 rounded-3" style="background:#0a162e;"><div class="small text-secondary">Cars</div><div class="h4 text-info mb-0">{{ latest_job.cars_count }}</div></div></div>
+          <div class="col"><div class="p-2 rounded-3" style="background:#0a162e;"><div class="small text-secondary">Bikes</div><div class="h4 text-success mb-0">{{ latest_job.bikes_count }}</div></div></div>
+          <div class="col"><div class="p-2 rounded-3" style="background:#0a162e;"><div class="small text-secondary">Buses</div><div class="h4 text-warning mb-0">{{ latest_job.buses_count }}</div></div></div>
+          <div class="col"><div class="p-2 rounded-3" style="background:#0a162e;"><div class="small text-secondary">Trucks</div><div class="h4 mb-0" style="color:#f472b6;">{{ latest_job.trucks_count }}</div></div></div>
+          <div class="col"><div class="p-2 rounded-3" style="background:#102247;"><div class="small text-secondary">Total</div><div class="h4 text-white fw-bold mb-0">{{ latest_job.total_vehicles }}</div></div></div>
+        </div>
+
+        {% if latest_job.annotated_image %}
+          <div class="text-center rounded-3 overflow-hidden border border-secondary border-opacity-25 bg-black">
+            <img src="{{ latest_job.annotated_image.url }}" alt="Annotated vehicle detection output" class="img-fluid" style="max-height:420px;">
+          </div>
+        {% endif %}
+      {% else %}
+        <div class="text-center py-5 text-secondary">
+          <i class="bi bi-camera-video fs-1 d-block mb-2 text-info opacity-50"></i>
+          Upload a road image or traffic video to inspect vehicle counts and annotated bounding boxes.
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="tg-card">
+  <div class="tg-card-header"><h2 class="tg-card-title"><i class="bi bi-clock-history text-info"></i> Detection History</h2></div>
+  <div class="table-responsive">
+    <table class="table table-tg table-hover align-middle">
+      <thead><tr><th>Location</th><th>Type</th><th>Cars</th><th>Bikes</th><th>Buses</th><th>Trucks</th><th>Total</th><th>Mode</th><th>Date</th></tr></thead>
+      <tbody>
+        {% for j in jobs %}
+          <tr>
+            <td class="fw-semibold text-white">{{ j.location_label }}</td>
+            <td><span class="badge badge-soft-blue">{{ j.media_type }}</span></td>
+            <td>{{ j.cars_count }}</td><td>{{ j.bikes_count }}</td><td>{{ j.buses_count }}</td><td>{{ j.trucks_count }}</td>
+            <td class="fw-bold">{{ j.total_vehicles }}</td>
+            <td>{% if j.is_demo %}<span class="badge badge-soft-amber">Demo</span>{% else %}<span class="badge badge-soft-green">AI</span>{% endif %}</td>
+            <td class="small text-secondary">{{ j.created_at|date:"M d, H:i" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="9" class="text-center text-secondary py-3">No detection jobs yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
